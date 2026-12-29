@@ -1,0 +1,213 @@
+
+<div class="garden">
+  <h1>🌸 Petal Garden 🌸</h1>
+  <p>Open your hand and watch the garden bloom.</p>
+
+  <button id="start">Start Garden</button>
+  <p id="status">Your garden is waiting...</p>
+
+  <video id="camera" playsinline></video>
+  <canvas id="gardenCanvas"></canvas>
+</div>
+
+<style>
+  * { box-sizing: border-box; }
+
+  body {
+    margin: 0;
+    font-family: Georgia, serif;
+    background: linear-gradient(135deg, #fce4ec, #e8eaf6, #e0f7fa);
+    color: #76546d;
+    text-align: center;
+  }
+
+  .garden {
+    padding: 25px 12px;
+    min-height: 100vh;
+  }
+
+  h1 {
+    font-size: 30px;
+    margin: 12px;
+  }
+
+  p { font-size: 16px; }
+
+  button {
+    border: 0;
+    border-radius: 25px;
+    padding: 13px 25px;
+    background: #d98bb7;
+    color: white;
+    font-size: 16px;
+    cursor: pointer;
+  }
+
+  #camera { display: none; }
+
+  canvas {
+    display: block;
+    width: 100%;
+    max-width: 750px;
+    height: 65vh;
+    min-height: 350px;
+    margin: 18px auto;
+    border-radius: 22px;
+    background: linear-gradient(#d9eafa, #e8f5e9 75%, #a5c99a 75%);
+    box-shadow: 0 5px 25px #b99ab966;
+  }
+</style>
+
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js"></script>
+
+<script>
+const video = document.getElementById("camera");
+const canvas = document.getElementById("gardenCanvas");
+const ctx = canvas.getContext("2d");
+const button = document.getElementById("start");
+const statusText = document.getElementById("status");
+
+let flowers = [];
+let lastBloom = 0;
+let running = false;
+
+function resizeCanvas() {
+  canvas.width = canvas.clientWidth;
+  canvas.height = canvas.clientHeight;
+}
+
+resizeCanvas();
+window.addEventListener("resize", resizeCanvas);
+
+function drawFlower(x, y, size, color) {
+  ctx.save();
+  ctx.translate(x, y);
+
+  for (let i = 0; i < 6; i++) {
+    ctx.rotate(Math.PI / 3);
+    ctx.beginPath();
+    ctx.ellipse(0, -size, size * 0.42, size, 0, 0, Math.PI * 2);
+    ctx.fillStyle = color;
+    ctx.fill();
+  }
+
+  ctx.beginPath();
+  ctx.arc(0, 0, size * 0.45, 0, Math.PI * 2);
+  ctx.fillStyle = "#f6c85f";
+  ctx.fill();
+
+  ctx.restore();
+}
+
+function bloom(x, y) {
+  const colors = ["#ff9ec4", "#d5a6f5", "#fff0a6", "#ffb6a0", "#ffffff"];
+  flowers.push({
+    x, y,
+    size: 3,
+    color: colors[Math.floor(Math.random() * colors.length)]
+  });
+}
+
+function animate() {
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+  // Garden grass
+  ctx.fillStyle = "#a5c99a";
+  ctx.fillRect(0, canvas.height * 0.75, canvas.width, canvas.height * 0.25);
+
+  flowers.forEach(f => {
+    f.size = Math.min(f.size + 0.35, 18);
+
+    ctx.strokeStyle = "#548b59";
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(f.x, f.y);
+    ctx.lineTo(f.x, canvas.height * 0.78);
+    ctx.stroke();
+
+    drawFlower(f.x, f.y, f.size, f.color);
+  });
+
+  requestAnimationFrame(animate);
+}
+
+animate();
+
+function isFingerUp(landmarks, tip, pip) {
+  return landmarks[tip].y < landmarks[pip].y;
+}
+
+async function startGarden() {
+  if (running) return;
+
+  if (!window.Hands || !window.Camera) {
+    statusText.textContent = "Hand tracking could not load. Please refresh and try again.";
+    return;
+  }
+
+  running = true;
+  button.disabled = true;
+  button.textContent = "Garden is active 🌷";
+  statusText.textContent = "Show an open hand to bloom flowers!";
+
+  const hands = new Hands({
+    locateFile: file =>
+      `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`
+  });
+
+  hands.setOptions({
+    maxNumHands: 1,
+    modelComplexity: 1,
+    minDetectionConfidence: 0.65,
+    minTrackingConfidence: 0.65
+  });
+
+  hands.onResults(results => {
+    if (!results.multiHandLandmarks ||
+        results.multiHandLandmarks.length === 0) {
+      return;
+    }
+
+    const hand = results.multiHandLandmarks[0];
+
+    const fingers = [
+      isFingerUp(hand, 8, 6),
+      isFingerUp(hand, 12, 10),
+      isFingerUp(hand, 16, 14),
+      isFingerUp(hand, 20, 18)
+    ];
+
+    const openFingers = fingers.filter(Boolean).length;
+
+    if (openFingers >= 3 && Date.now() - lastBloom > 650) {
+      const x = (1 - hand[8].x) * canvas.width;
+      const y = Math.max(45, hand[8].y * canvas.height);
+
+      bloom(x, y);
+      lastBloom = Date.now();
+      statusText.textContent = "A new flower has bloomed! 🌸";
+    }
+  });
+
+  const camera = new Camera(video, {
+    onFrame: async () => {
+      await hands.send({ image: video });
+    },
+    width: 640,
+    height: 480
+  });
+
+  try {
+    await camera.start();
+  } catch (error) {
+    running = false;
+    button.disabled = false;
+    button.textContent = "Start Garden";
+    statusText.textContent =
+      "Camera access failed. Check your browser permissions and try again.";
+  }
+}
+
+button.addEventListener("click", startGarden);
+</script>
